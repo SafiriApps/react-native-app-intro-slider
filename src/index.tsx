@@ -6,8 +6,8 @@ import {
   Text,
   TouchableOpacity,
   Platform,
-  SafeAreaView,
   I18nManager,
+  Dimensions,
   FlatListProps,
   ViewStyle,
   NativeScrollEvent,
@@ -15,15 +15,18 @@ import {
   LayoutChangeEvent,
   ListRenderItemInfo,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import mergeExtraData from './merge-extradata';
 
 const isAndroidRTL = I18nManager.isRTL && Platform.OS === 'android';
+const TEST_ID_PREFIX = 'appIntroSlider';
+const DEFAULT_MAX_INITIAL_SLIDES = 10;
 
 type Props<ItemT> = {
   data: ItemT[];
   renderItem: (
     info: ListRenderItemInfo<ItemT> & {
-      dimensions: {width: number; height: number};
+      dimensions: { width: number; height: number };
     },
   ) => React.ReactNode;
   renderSkipButton?: () => React.ReactNode;
@@ -54,7 +57,7 @@ type State = {
   activeIndex: number;
 };
 
-export default class AppIntroSlider<ItemT = any> extends React.Component<
+export default class AppIntroSlider<ItemT = unknown> extends React.Component<
   Props<ItemT>,
   State
 > {
@@ -77,20 +80,25 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
     bottomButton: false,
   };
   state = {
-    width: 0,
-    height: 0,
+    width: Dimensions.get('window').width,
+    height: Dimensions.get('window').height,
     activeIndex: 0,
   };
   flatList: FlatList<ItemT> | undefined;
+  layoutTimeout: ReturnType<typeof setTimeout> | undefined;
 
   goToSlide = (pageNum: number, triggerOnSlideChange?: boolean) => {
+    const clampedIndex = Math.max(
+      0,
+      Math.min(pageNum, this.props.data.length - 1),
+    );
     const prevNum = this.state.activeIndex;
-    this.setState({activeIndex: pageNum});
+    this.setState({ activeIndex: clampedIndex });
     this.flatList?.scrollToOffset({
-      offset: this._rtlSafeIndex(pageNum) * this.state.width,
+      offset: this._rtlSafeIndex(clampedIndex) * this.state.width,
     });
     if (triggerOnSlideChange && this.props.onSlideChange) {
-      this.props.onSlideChange(pageNum, prevNum);
+      this.props.onSlideChange(clampedIndex, prevNum);
     }
   };
 
@@ -102,11 +110,17 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
     isAndroidRTL ? this.props.data.length - 1 - i : i;
 
   // Render a slide
-  _renderItem = (flatListArgs: any) => {
-    const {width, height} = this.state;
-    const props = {...flatListArgs, dimensions: {width, height}};
-    // eslint-disable-next-line react-native/no-inline-styles
-    return <View style={{width, flex: 1}}>{this.props.renderItem(props)}</View>;
+  _renderItem = (flatListArgs: ListRenderItemInfo<ItemT>) => {
+    const { width, height } = this.state;
+    const props = { ...flatListArgs, dimensions: { width, height } };
+
+    return (
+      <View
+        style={{ width, flex: 1 }}
+        testID={`${TEST_ID_PREFIX}.slide.${flatListArgs.index}`}>
+        {this.props.renderItem(props)}
+      </View>
+    );
   };
 
   _renderButton = (
@@ -120,7 +134,14 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
   };
 
   _renderDefaultButton = (name: string, label: string) => {
-    let content = <Text style={styles.buttonText}>{label}</Text>;
+    const buttonKey = name.toLowerCase();
+    let content = (
+      <Text
+        style={styles.buttonText}
+        testID={`${TEST_ID_PREFIX}.buttonText.${buttonKey}`}>
+        {label}
+      </Text>
+    );
     if (this.props.bottomButton) {
       content = (
         <View
@@ -128,7 +149,8 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
             name === 'Skip' || name === 'Prev'
               ? styles.transparentBottomButton
               : styles.bottomButton,
-          ]}>
+          ]}
+          testID={`${TEST_ID_PREFIX}.buttonBackground.${buttonKey}`}>
           {content}
         </View>
       );
@@ -145,11 +167,17 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
       name === 'Skip' || name === 'Prev'
         ? styles.leftButtonContainer
         : styles.rightButtonContainer;
+    const buttonKey = name.toLowerCase();
     return (
-      <View style={!this.props.bottomButton && style}>
+      <View
+        style={!this.props.bottomButton && style}
+        testID={`${TEST_ID_PREFIX}.buttonContainer.${buttonKey}`}>
         <TouchableOpacity
           onPress={onPress}
-          style={this.props.bottomButton && styles.flexOne}>
+          style={this.props.bottomButton && styles.flexOne}
+          testID={`${TEST_ID_PREFIX}.button.${buttonKey}`}
+          accessibilityRole="button"
+          accessibilityLabel={name}>
           {content}
         </TouchableOpacity>
       </View>
@@ -208,9 +236,13 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
       : this._renderNextButton();
 
     return (
-      <View style={styles.paginationContainer}>
-        <SafeAreaView>
-          <View style={styles.paginationDots}>
+      <View
+        style={styles.paginationContainer}
+        testID={`${TEST_ID_PREFIX}.pagination`}>
+        <SafeAreaView testID={`${TEST_ID_PREFIX}.pagination.safeArea`}>
+          <View
+            style={styles.paginationDots}
+            testID={`${TEST_ID_PREFIX}.pagination.dots`}>
             {this.props.data.length > 1 &&
               this.props.data.map((_, i) =>
                 this.props.dotClickEnabled ? (
@@ -223,6 +255,9 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
                         : this.props.dotStyle,
                     ]}
                     onPress={() => this.goToSlide(i, true)}
+                    testID={`${TEST_ID_PREFIX}.pagination.dot.${i}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Go to slide ${i + 1}`}
                   />
                 ) : (
                   <View
@@ -233,6 +268,8 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
                         ? this.props.activeDotStyle
                         : this.props.dotStyle,
                     ]}
+                    testID={`${TEST_ID_PREFIX}.pagination.dot.${i}`}
+                    accessibilityLabel={`Slide ${i + 1}`}
                   />
                 ),
               )}
@@ -244,27 +281,31 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
     );
   };
 
-  _onMomentumScrollEnd = (e: {nativeEvent: NativeScrollEvent}) => {
+  _onMomentumScrollEnd = (e: { nativeEvent: NativeScrollEvent }) => {
     const offset = e.nativeEvent.contentOffset.x;
+    if (this.state.width <= 0) {
+      return;
+    }
     // Touching very very quickly and continuous brings about
     // a variation close to - but not quite - the width.
     // That's why we round the number.
     // Also, Android phones and their weird numbers
-    const newIndex = this._rtlSafeIndex(Math.round(offset / this.state.width));
+    const rawIndex = this._rtlSafeIndex(Math.round(offset / this.state.width));
+    const newIndex = Math.max(0, Math.min(rawIndex, this.props.data.length - 1));
     if (newIndex === this.state.activeIndex) {
       // No page change, don't do anything
       return;
     }
     const lastIndex = this.state.activeIndex;
-    this.setState({activeIndex: newIndex});
+    this.setState({ activeIndex: newIndex });
     this.props.onSlideChange && this.props.onSlideChange(newIndex, lastIndex);
   };
 
-  _onLayout = ({nativeEvent}: LayoutChangeEvent) => {
-    const {width, height} = nativeEvent.layout;
+  _onLayout = ({ nativeEvent }: LayoutChangeEvent) => {
+    const { width, height } = nativeEvent.layout;
     if (width !== this.state.width || height !== this.state.height) {
       // Set new width to update rendering of pages
-      this.setState({width, height});
+      this.setState({ width, height });
       // Set new scroll position
       const func = () => {
         this.flatList?.scrollToOffset({
@@ -272,9 +313,18 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
           animated: false,
         });
       };
-      setTimeout(func, 0); // Must be called like this to avoid bugs :/
+      if (this.layoutTimeout) {
+        clearTimeout(this.layoutTimeout);
+      }
+      this.layoutTimeout = setTimeout(func, 0); // Must be called like this to avoid bugs :/
     }
   };
+
+  componentWillUnmount() {
+    if (this.layoutTimeout) {
+      clearTimeout(this.layoutTimeout);
+    }
+  }
 
   render() {
     // Separate props used by the component to props passed to FlatList
@@ -298,21 +348,24 @@ export default class AppIntroSlider<ItemT = any> extends React.Component<
     const extra = mergeExtraData(extraData, this.state.width);
 
     return (
-      <View style={styles.flexOne}>
+      <View style={styles.flexOne} testID={`${TEST_ID_PREFIX}.container`}>
         <FlatList
-          ref={(ref) => (this.flatList = ref as FlatList<ItemT>)}
+          ref={(ref) => {
+            this.flatList = ref as FlatList<ItemT>;
+          }}
           data={this.props.data}
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           bounces={false}
           style={styles.flatList}
+          testID={`${TEST_ID_PREFIX}.flatList`}
           renderItem={this._renderItem}
           onMomentumScrollEnd={this._onMomentumScrollEnd}
           extraData={extra}
           onLayout={this._onLayout}
-          // make sure all slides are rendered so we can use dots to navigate to them
-          initialNumToRender={data.length}
+          // render a bounded number of slides by default for perf
+          initialNumToRender={Math.min(data.length, DEFAULT_MAX_INITIAL_SLIDES)}
           {...otherProps}
         />
         {renderPagination
