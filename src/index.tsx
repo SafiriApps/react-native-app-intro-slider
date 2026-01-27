@@ -364,8 +364,8 @@ export default class AppIntroSlider<ItemT = unknown> extends React.Component<
           onMomentumScrollEnd={this._onMomentumScrollEnd}
           extraData={extra}
           onLayout={this._onLayout}
-          // render a bounded number of slides by default for perf
-          initialNumToRender={Math.min(data.length, DEFAULT_MAX_INITIAL_SLIDES)}
+          // make sure all slides are rendered so we can use dots to navigate to them
+          initialNumToRender={data.length}
           {...otherProps}
         />
         {renderPagination
